@@ -49,7 +49,7 @@ export function SchoolMeta({ r }: { r: Pick<Rule, "city" | "state" | "sector" | 
   return <span className="meta muted">{[place, r.sector, r.control].filter(Boolean).join(" · ")}</span>;
 }
 
-/** Mode A table: one row per rule, school first, cheapest first by default. */
+/** Mode A table: one row per rule, school first, cheapest first by default. data-label feeds the stacked mobile layout. */
 export function RulesBySchool({ rules }: { rules: Rule[] }) {
   return (
     <table className="rules">
@@ -70,12 +70,12 @@ export function RulesBySchool({ rules }: { rules: Rule[] }) {
               <br />
               <SchoolMeta r={r} />
             </td>
-            <td className="num" title={r.tuition_out_state != null ? `Out of state: ${formatTuition(r.tuition_out_state)}` : undefined}>
+            <td className="num" data-label="In-state tuition" title={r.tuition_out_state != null ? `Out of state: ${formatTuition(r.tuition_out_state)}` : undefined}>
               {formatTuition(r.tuition_in_state)}
             </td>
-            <td><TransferCell r={r} link /></td>
-            <td><NeuCell r={r} link={false} /></td>
-            <td><Extras r={r} /></td>
+            <td data-label="Take"><TransferCell r={r} link /></td>
+            <td data-label="Counts as"><NeuCell r={r} link={false} /></td>
+            <td data-label="Notes"><Extras r={r} /></td>
           </tr>
         ))}
       </tbody>
@@ -93,9 +93,9 @@ export function RulesForSchool({ rules }: { rules: Rule[] }) {
       <tbody>
         {rules.map((r) => (
           <tr key={r.id} className={r.is_no_transfer ? "no" : ""}>
-            <td><TransferCell r={r} link={false} /></td>
-            <td><NeuCell r={r} link /></td>
-            <td><Extras r={r} /></td>
+            <td data-label="Course here"><TransferCell r={r} link={false} /></td>
+            <td data-label="Counts as"><NeuCell r={r} link /></td>
+            <td data-label="Notes"><Extras r={r} /></td>
           </tr>
         ))}
       </tbody>

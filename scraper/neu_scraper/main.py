@@ -8,7 +8,7 @@
   python -m neu_scraper.main scorecard             # download College Scorecard, fill state/sector/tuition
   python -m neu_scraper.main stats
 
-Exit codes: 0 ok, 1 some schools failed, 2 page layout changed (parser could not understand the site).
+Exit codes: 0 ok, 1 some schools failed or the database went away, 2 page layout changed (parser could not understand the site).
 """
 from __future__ import annotations
 
@@ -64,11 +64,11 @@ def cmd_scrape(args: argparse.Namespace) -> int:
         dry_out = open(args.dry_run, "w")
         targets = [{"fice": i.fice, "fice_raw": i.raw_value, "name": i.name, "inventory_hash": None, "scraped_at": None} for i in institutions]
     else:
-        conn = db.connect(os.environ["DATABASE_URL"])
-        db.apply_schema(conn)
-        db.upsert_institutions(conn, institutions)
-        run_id = db.start_run(conn, mode)
-        targets = db.institutions_to_scrape(conn, mode, args.rescrape_older_than)
+        conn = db.Store(os.environ["DATABASE_URL"])  # reconnects if the connection drops mid-run
+        conn.call(db.apply_schema)
+        conn.call(db.upsert_institutions, institutions)
+        run_id = conn.call(db.start_run, mode)
+        targets = conn.call(db.institutions_to_scrape, mode, args.rescrape_older_than)
 
     if args.fice:
         wanted = {f.strip() for f in args.fice}
@@ -88,7 +88,7 @@ def cmd_scrape(args: argparse.Namespace) -> int:
                 if mode == "incremental" and conn is not None and t["scraped_at"] is not None:
                     page = parse_school_page(client.school_page(t["fice_raw"]))
                     if page.inventory_hash == t["inventory_hash"]:
-                        db.mark_checked(conn, t["fice"])
+                        conn.call(db.mark_checked, t["fice"])
                         skipped += 1
                         log.info("%s: unchanged (%d courses), skipped", label, len(page.courses))
                         continue
@@ -100,7 +100,7 @@ def cmd_scrape(args: argparse.Namespace) -> int:
                                               "rules": [asdict(r) for r in rules], "stats": stats}) + "\n")
                     dry_out.flush()
                 else:
-                    db.write_school(conn, t["fice"], page, rules)
+                    conn.call(db.write_school, t["fice"], page, rules)
                 scraped += 1
                 rules_total += len(rules)
                 log.info("%s: depts=%d courses=%d rows=%d -> rules=%d fallbacks=%d missing=%d (%d req total)",
@@ -110,11 +110,14 @@ def cmd_scrape(args: argparse.Namespace) -> int:
                 failed += 1
                 log.error("%s: giving up on this school: %s", label, exc)
             if conn is not None and n % 10 == 0:
-                db.update_run(conn, run_id, schools_scraped=scraped, schools_skipped=skipped, schools_failed=failed,
-                              rules_written=rules_total, requests_made=client.requests_made)
+                conn.call(db.update_run, run_id, schools_scraped=scraped, schools_skipped=skipped, schools_failed=failed,
+                          rules_written=rules_total, requests_made=client.requests_made)
     except LayoutChangedError as exc:
         status, note = "layout_changed", str(exc)
         log.critical("PAGE LAYOUT CHANGED, stopping: %s", exc)
+    except db.DatabaseUnavailable as exc:
+        status, note = "failed", str(exc)
+        log.critical("DATABASE UNAVAILABLE, stopping: %s (progress is saved per school; rerun to resume)", exc)
     except KeyboardInterrupt:
         status, note = "partial", "interrupted"
         log.warning("interrupted; progress is saved per school, rerun to resume")
@@ -125,13 +128,16 @@ def cmd_scrape(args: argparse.Namespace) -> int:
         log.info("done in %.0fs: scraped=%d skipped=%d failed=%d rules=%d requests=%d status=%s",
                  elapsed, scraped, skipped, failed, rules_total, client.requests_made, status)
         if conn is not None:
-            db.finish_run(conn, run_id, status, note, schools_scraped=scraped, schools_skipped=skipped,
+            try:
+                conn.call(db.finish_run, run_id, status, note, schools_scraped=scraped, schools_skipped=skipped,
                           schools_failed=failed, rules_written=rules_total, requests_made=client.requests_made)
-            log.info("database totals: %s", json.dumps(db.counts(conn), default=str))
+                log.info("database totals: %s", json.dumps(conn.call(db.counts), default=str))
+            except db.DatabaseUnavailable as exc:
+                log.error("could not record run status: %s", exc)
             conn.close()
         if dry_out is not None:
             dry_out.close()
-    return {"ok": 0, "partial": 1, "layout_changed": 2}[status]
+    return {"ok": 0, "partial": 1, "failed": 1, "layout_changed": 2}[status]
 
 
 def cmd_init_db(args: argparse.Namespace) -> int:

@@ -1,7 +1,9 @@
 """Postgres persistence. Works through Supabase's pooler (no server-side prepared statements)."""
 from __future__ import annotations
 
+import logging
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +14,51 @@ from .normalize import is_elective, normalize_code, split_code
 from .parser import Equivalency, Institution, SchoolPage
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
+log = logging.getLogger(__name__)
+
+
+class DatabaseUnavailable(Exception):
+    """The database connection dropped and could not be re-established."""
+
+
+class Store:
+    """A connection that reconnects. Pass db functions through .call(); each is a self-contained transaction, so a retry
+    after a dropped connection (laptop sleep, pooler idle timeout) is safe."""
+
+    def __init__(self, url: str, max_attempts: int = 4):
+        self.url = url
+        self.max_attempts = max_attempts
+        self.conn = connect(url)
+
+    def _reconnect(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:  # noqa: BLE001 - already broken
+            pass
+        self.conn = connect(self.url)
+
+    def call(self, fn, *args, **kwargs):
+        last: Exception | None = None
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                return fn(self.conn, *args, **kwargs)
+            except psycopg.OperationalError as exc:
+                last = exc
+                wait = min(5 * 2 ** (attempt - 1), 60)
+                log.warning("database connection lost (%s); reconnecting in %ds (attempt %d/%d)",
+                            str(exc).splitlines()[0], wait, attempt, self.max_attempts)
+                time.sleep(wait)
+                try:
+                    self._reconnect()
+                except psycopg.OperationalError as exc2:
+                    last = exc2
+        raise DatabaseUnavailable(f"gave up after {self.max_attempts} attempts: {last}")
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def load_dotenv(path: Path) -> None:

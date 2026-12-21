@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { normalizeCode } from "@/lib/normalize";
+import { looksLikeCode, normalizeCode } from "@/lib/normalize";
 
 type Mode = "neu" | "school";
 type Suggestion = { key: string; label: string; detail?: string; href: string };
@@ -30,11 +30,13 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
         const data = await res.json();
         const list: Suggestion[] = mode === "neu"
           ? data.results.map((r: { code_norm: string; code: string; title: string; school_count: number }) => ({
-              key: r.code_norm, label: r.code, detail: `${r.title || ""}${r.title ? " · " : ""}${r.school_count} school${r.school_count === 1 ? "" : "s"}`,
+              key: r.code_norm, label: r.code,
+              detail: `${r.title || ""}${r.title ? " · " : ""}${r.school_count} school${r.school_count === 1 ? "" : "s"}`,
               href: `/neu/${r.code_norm}`,
             }))
-          : data.results.map((r: { fice: string; name: string; state: string | null; rule_count: number | null }) => ({
-              key: r.fice, label: r.name, detail: [r.state, r.rule_count != null ? `${r.rule_count} rules` : null].filter(Boolean).join(" · "),
+          : data.results.map((r: { fice: string; name: string; state: string | null; sector: string | null; rule_count: number | null }) => ({
+              key: r.fice, label: r.name,
+              detail: [r.state, r.sector, r.rule_count != null ? `${r.rule_count} rules` : null].filter(Boolean).join(" · "),
               href: `/school/${r.fice}`,
             }));
         setItems(list); setActive(-1); setOpen(true);
@@ -45,14 +47,13 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    const text = q.trim();
+    if (!text) return;
     if (active >= 0 && items[active]) { router.push(items[active].href); return; }
-    if (mode === "neu") {
-      const norm = normalizeCode(q);
-      if (norm) router.push(`/neu/${norm}`);
-      else if (items[0]) router.push(items[0].href);
-    } else if (items[0]) {
-      router.push(items[0].href);
-    }
+    if (mode === "neu" && looksLikeCode(text)) { router.push(`/neu/${normalizeCode(text)}`); return; }
+    if (items.length === 1) { router.push(items[0].href); return; }
+    // Free text with zero or several candidates: the home page lists them (or explains that nothing matched).
+    router.push(`/?mode=${mode}&q=${encodeURIComponent(text)}`);
   }
 
   function onKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -63,7 +64,7 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
   }
 
   return (
-    <form className="search" onSubmit={submit} role="search">
+    <form className="search" onSubmit={submit} role="search" action="/" method="get">
       <div className="modes" role="radiogroup" aria-label="Search mode">
         <label className={mode === "neu" ? "on" : ""}>
           <input type="radio" name="mode" value="neu" checked={mode === "neu"} onChange={() => { setMode("neu"); setItems([]); }} />
@@ -77,6 +78,7 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
       <div className="box">
         <input
           type="search"
+          name="q"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKey}
