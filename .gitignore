@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+scraper/.venv/
+__pycache__/
+.pytest_cache/
+*.jsonl
+node_modules/
+.next/
+.vercel
+scraper/scrape.log
+scraper/.cache/
+scraper/.scrape.pid
+web/tsconfig.tsbuildinfo
+.claude/skills/
+.DS_Store

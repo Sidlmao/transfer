@@ -1,0 +1,43 @@
+
+
+<form name='TransferCreditEvaluatedStudent2' method='post' action='' Enctype=application/x-www-form-urlencoded>
+
+<script language=Javascript>
+function callMyPopup (url,windowname) {
+w = open(url,windowname,"Scrollbars=0,resizable=0,width=450px,height=350px");
+if (w.opener == null){
+  w.opener = self;
+}
+w.focus();
+}
+
+function FormChange(field){
+form = document.forms[0]
+form.SiteEntered.value=field
+if (field=="FICE" && form.tseg){
+	form.tseg.value=""
+}
+form.action=form.name+".asp"
+form.submit()
+}
+function GotoRules(){
+
+form = document.forms[0]
+
+form.SiteEntered.value="True"
+form.action=form.name+".asp"
+form.submit()
+}
+</script>
+<div class='topline'></div><div class='wrapperFULL'>  <div><a href='http://wwww.admissions.neu.edu'><img src='images/admissionshead2.gif' alt='Northeastern University' border='0' usemap='#topmap'/><map name='topmap'></map></a></div></div><BR><TABLE WIDTH=620 BORDER=0 CELLPADDING=0 CELLSPACING=0><TR><TD align='center' style='color:black;FONT-WEIGHT: bold;font-size:14pt'><BR>Transfer Credit</TD></TR><TR><TD align='center' style='color:black;FONT-WEIGHT: bold;font-size:12pt'>Rules as of 12/20/2026 7:09:03 PM</TD></TR></Table><BR><input type='hidden' name='SiteEntered' value=''><TABLE border=1 width=765><TR><TD>Continuing students who wish to take courses at another institution and transfer the credit to Northeastern <B>must obtain prior (and documented) approval from their college academic advisor.</B></TD></TR></TABLE><BR><TABLE WIDTH=600 border=0><TR><TD><B>Transfer Credit Policies</TD></TR><TR><TD></TD></TR>
+<TR><TD><B>1.</B> Credits earned at another accredited institution must be submitted on an official transcript from that institution.</TD></TR>
+<TR><TD><B>2.</B> A maximum of 60 credits from two-year and 80 credits from four-year accredited institutions, or 80 credits from a combination of the two, may be accepted toward a Northeastern degree. </TD></TR>
+<TR><TD><B>3.</B> Only those academic credit courses that carry a grade of "C" or higher can be accepted.</TD></TR>
+<TR><TD><B>4.</B> Remedial/developmental/ESL/physical education/military courses are not transferable.</TD></TR>
+<TR><TD><B>5.</B> When a course has been repeated at another school or schools, only the most recent course will be eligible for transfer.</TD></TR>
+<TR><TD><B>6.</B> Credit for transferable courses will be granted on a semester hour basis according to translation standards and in accordance with AACRAO guidelines and procedures.</TD></TR>
+<TR><TD><B>7.</B> Liberal arts courses taken more than 10 years ago will not be considered for transfer credit. Math and science courses taken more than 5 years ago will not be considered for transfer credit.</TD></TR>
+<TR><TD><B>8.</B> Students have up to one semester after matriculation to reconcile transfer credit.</TD></TR>
+<TR><TD><B>9.</B> Courses that do not appear in the database have not been reviewed by a faculty member. New course evaluations are only completed for admitted students. A full syllabus must be submitted for evaluation.</TD></TR>
+<TR><TD><B>10.</B> Evaluations in this database should be used as a guide and are subject to change.</TD></TR>
+</TABLE><input type=button value='Proceed to Rules Search' onclick='GotoRules()' id=button1 name=button1>

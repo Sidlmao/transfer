@@ -1,0 +1,212 @@
+"""CLI entry point.
+
+  python -m neu_scraper.main init-db
+  python -m neu_scraper.main scrape                 # resume: schools never scraped
+  python -m neu_scraper.main scrape --full          # every school, department level
+  python -m neu_scraper.main scrape --incremental   # weekly: refetch school pages, re-scrape only changed ones
+  python -m neu_scraper.main scrape --dry-run out.jsonl --limit 3   # no database, write JSON lines
+  python -m neu_scraper.main scorecard             # download College Scorecard, fill state/sector/tuition
+  python -m neu_scraper.main stats
+
+Exit codes: 0 ok, 1 some schools failed, 2 page layout changed (parser could not understand the site).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from . import db
+from .client import Client, FetchError
+from .parser import Equivalency, LayoutChangedError, SchoolPage, dedupe, parse_institutions, parse_results, parse_school_page
+
+log = logging.getLogger("neu_scraper")
+ROOT = Path(__file__).resolve().parents[2]
+MAX_COURSE_FALLBACKS = 40  # per school: codes in the dropdown that no department query returned
+
+
+def scrape_school(client: Client, fice_raw: str) -> tuple[SchoolPage, list[Equivalency], dict]:
+    page = parse_school_page(client.school_page(fice_raw))
+    rows: list[Equivalency] = []
+    for dept in page.departments:
+        rows.extend(parse_results(client.department_page(fice_raw, dept)))
+    raw_count = len(rows)
+    # Courses listed in the dropdown but absent from every department result: ask for them one by one.
+    seen = {c for r in rows for c in r.transfer_codes}
+    missing = [c.code for c in page.courses if c.code not in seen]
+    fallbacks = 0
+    for code in missing[:MAX_COURSE_FALLBACKS]:
+        rows.extend(parse_results(client.course_page(fice_raw, code)))
+        fallbacks += 1
+    rules = dedupe(rows)
+    stats = {"departments": len(page.departments), "courses": len(page.courses), "raw_rows": raw_count,
+             "fallback_requests": fallbacks, "still_missing": max(0, len(missing) - fallbacks), "rules": len(rules)}
+    return page, rules, stats
+
+
+def cmd_scrape(args: argparse.Namespace) -> int:
+    client = Client(delay=args.delay)
+    mode = "full" if args.full else "incremental" if args.incremental else "resume"
+
+    log.info("fetching institution list")
+    institutions = parse_institutions(client.institutions_page())
+    log.info("%d institutions in the FICE dropdown", len(institutions))
+
+    conn = None
+    run_id = None
+    dry_out = None
+    if args.dry_run:
+        dry_out = open(args.dry_run, "w")
+        targets = [{"fice": i.fice, "fice_raw": i.raw_value, "name": i.name, "inventory_hash": None, "scraped_at": None} for i in institutions]
+    else:
+        conn = db.connect(os.environ["DATABASE_URL"])
+        db.apply_schema(conn)
+        db.upsert_institutions(conn, institutions)
+        run_id = db.start_run(conn, mode)
+        targets = db.institutions_to_scrape(conn, mode, args.rescrape_older_than)
+
+    if args.fice:
+        wanted = {f.strip() for f in args.fice}
+        targets = [t for t in targets if t["fice"] in wanted]
+    if args.limit:
+        targets = targets[: args.limit]
+    log.info("mode=%s, %d schools to process", mode, len(targets))
+
+    scraped = skipped = failed = rules_total = 0
+    status = "ok"
+    note = None
+    t0 = time.monotonic()
+    try:
+        for n, t in enumerate(targets, 1):
+            label = f"[{n}/{len(targets)}] {t['fice']} {t['name']}"
+            try:
+                if mode == "incremental" and conn is not None and t["scraped_at"] is not None:
+                    page = parse_school_page(client.school_page(t["fice_raw"]))
+                    if page.inventory_hash == t["inventory_hash"]:
+                        db.mark_checked(conn, t["fice"])
+                        skipped += 1
+                        log.info("%s: unchanged (%d courses), skipped", label, len(page.courses))
+                        continue
+                    log.info("%s: inventory changed, re-scraping", label)
+                page, rules, stats = scrape_school(client, t["fice_raw"])
+                if dry_out is not None:
+                    dry_out.write(json.dumps({"fice": t["fice"], "name": t["name"], "inventory_hash": page.inventory_hash,
+                                              "courses": [asdict(c) for c in page.courses],
+                                              "rules": [asdict(r) for r in rules], "stats": stats}) + "\n")
+                    dry_out.flush()
+                else:
+                    db.write_school(conn, t["fice"], page, rules)
+                scraped += 1
+                rules_total += len(rules)
+                log.info("%s: depts=%d courses=%d rows=%d -> rules=%d fallbacks=%d missing=%d (%d req total)",
+                         label, stats["departments"], stats["courses"], stats["raw_rows"], stats["rules"],
+                         stats["fallback_requests"], stats["still_missing"], client.requests_made)
+            except FetchError as exc:
+                failed += 1
+                log.error("%s: giving up on this school: %s", label, exc)
+            if conn is not None and n % 10 == 0:
+                db.update_run(conn, run_id, schools_scraped=scraped, schools_skipped=skipped, schools_failed=failed,
+                              rules_written=rules_total, requests_made=client.requests_made)
+    except LayoutChangedError as exc:
+        status, note = "layout_changed", str(exc)
+        log.critical("PAGE LAYOUT CHANGED, stopping: %s", exc)
+    except KeyboardInterrupt:
+        status, note = "partial", "interrupted"
+        log.warning("interrupted; progress is saved per school, rerun to resume")
+    finally:
+        if failed and status == "ok":
+            status = "partial"
+        elapsed = time.monotonic() - t0
+        log.info("done in %.0fs: scraped=%d skipped=%d failed=%d rules=%d requests=%d status=%s",
+                 elapsed, scraped, skipped, failed, rules_total, client.requests_made, status)
+        if conn is not None:
+            db.finish_run(conn, run_id, status, note, schools_scraped=scraped, schools_skipped=skipped,
+                          schools_failed=failed, rules_written=rules_total, requests_made=client.requests_made)
+            log.info("database totals: %s", json.dumps(db.counts(conn), default=str))
+            conn.close()
+        if dry_out is not None:
+            dry_out.close()
+    return {"ok": 0, "partial": 1, "layout_changed": 2}[status]
+
+
+def cmd_init_db(args: argparse.Namespace) -> int:
+    conn = db.connect(os.environ["DATABASE_URL"])
+    db.apply_schema(conn)
+    log.info("schema applied")
+    conn.close()
+    return 0
+
+
+def cmd_scorecard(args: argparse.Namespace) -> int:
+    from . import scorecard as sc
+
+    try:
+        path = Path(args.file) if args.file else sc.download(force=args.refresh)
+        rows = sc.load_rows(path)
+    except sc.ScorecardLayoutError as exc:
+        log.critical("SCORECARD FILE LAYOUT CHANGED: %s", exc)
+        return 2
+    log.info("%d Scorecard rows with a 6-digit OPEID", len(rows))
+    conn = db.connect(os.environ["DATABASE_URL"])
+    db.apply_schema(conn)
+    insts = db.institutions_for_scorecard(conn)
+    with conn.cursor() as cur:
+        cur.execute("select count(*) as n from institutions")
+        total = cur.fetchone()["n"]
+    matches = sc.match(insts, rows)
+    db.write_scorecard(conn, matches)
+    summary = sc.summarize(insts, matches, total)
+    log.info("scorecard join: %s", json.dumps(summary))
+    if args.report:
+        unmatched = [{"fice": f, "name": n} for f, n in insts if f not in matches]
+        Path(args.report).write_text(json.dumps({"summary": summary, "unmatched": unmatched,
+                                                 "matched": [{"fice": m.fice, "neu_name": dict(insts)[m.fice], "scorecard_name": m.row.name,
+                                                              "state": m.row.state, "method": m.method} for m in matches.values()]}, indent=1))
+        log.info("wrote %s", args.report)
+    conn.close()
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    conn = db.connect(os.environ["DATABASE_URL"])
+    print(json.dumps(db.counts(conn), indent=2, default=str))
+    conn.close()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    db.load_dotenv(ROOT / ".env")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    p = argparse.ArgumentParser(prog="neu_scraper", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init-db").set_defaults(fn=cmd_init_db)
+    sub.add_parser("stats").set_defaults(fn=cmd_stats)
+    sc = sub.add_parser("scorecard", help="join institutions to the College Scorecard (state, sector, tuition)")
+    sc.add_argument("--file", help="use this Scorecard zip instead of downloading")
+    sc.add_argument("--refresh", action="store_true", help="ignore the 30-day cache and download again")
+    sc.add_argument("--report", metavar="PATH.json", help="write matched/unmatched lists for review")
+    sc.set_defaults(fn=cmd_scorecard)
+    s = sub.add_parser("scrape")
+    s.add_argument("--full", action="store_true", help="re-scrape every school at department level")
+    s.add_argument("--incremental", action="store_true", help="refetch school pages; re-scrape only changed schools")
+    s.add_argument("--rescrape-older-than", type=int, metavar="DAYS", help="in resume mode also redo schools scraped more than DAYS ago")
+    s.add_argument("--fice", action="append", help="only this institution code (repeatable)")
+    s.add_argument("--limit", type=int, help="stop after N schools")
+    s.add_argument("--delay", type=float, default=1.5, help="seconds between requests (plus up to 0.5s jitter)")
+    s.add_argument("--dry-run", metavar="PATH.jsonl", help="no database; write parsed results as JSON lines")
+    s.set_defaults(fn=cmd_scrape)
+    args = p.parse_args(argv)
+    if args.cmd != "scrape" or not args.dry_run:
+        if not os.environ.get("DATABASE_URL"):
+            log.error("DATABASE_URL is not set (put it in %s)", ROOT / ".env")
+            return 1
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
