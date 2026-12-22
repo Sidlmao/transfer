@@ -94,3 +94,54 @@ def test_load_rows_missing_column_is_layout_error(tmp_path):
 def test_load_rows_too_few_rows_is_layout_error(tmp_path):
     with pytest.raises(ScorecardLayoutError):
         load_rows(_zip_with_csv(tmp_path, REQUIRED_COLUMNS, []))
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, size):
+        yield self._payload
+
+
+def test_download_retries_then_succeeds(tmp_path, monkeypatch):
+    import requests as rq
+    from neu_scraper import scorecard as sc
+
+    calls = {"n": 0}
+
+    def fake_get(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise rq.ConnectionError("connection reset by peer")
+        return _FakeResponse(b"zipbytes")
+
+    monkeypatch.setattr(sc.requests, "get", fake_get)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    out = sc.download(path=tmp_path / "sc.zip", force=True, attempts=4)
+    assert out.read_bytes() == b"zipbytes"
+    assert calls["n"] == 3
+    assert not (tmp_path / "sc.part").exists()
+
+
+def test_download_gives_up_with_download_error(tmp_path, monkeypatch):
+    import requests as rq
+    from neu_scraper import scorecard as sc
+
+    def fake_get(*args, **kwargs):
+        raise rq.HTTPError("403 Client Error")
+
+    monkeypatch.setattr(sc.requests, "get", fake_get)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    with pytest.raises(sc.ScorecardDownloadError):
+        sc.download(path=tmp_path / "sc.zip", force=True, attempts=2)
+    assert not (tmp_path / "sc.zip").exists()

@@ -52,7 +52,9 @@ They stay in the database with blank Scorecard fields and sort last in Mode A. `
     python -m neu_scraper.main scorecard --report r.json   # also write matched + unmatched lists
 
 Exit code 2 if the Scorecard file is missing an expected column or has fewer than 5,000 rows (layout change). The
-weekly GitHub Actions job runs this step after the scrape.
+download retries four times (10 s, 30 s, 90 s between tries) and exits 1 if the host still refuses; the previous values
+stay in the database. The weekly GitHub Actions job runs this step after the scrape, fails on exit 2 and only warns
+on exit 1.
 
 ## Schema additions (`db/schema.sql`, applied with `alter table ... add column if not exists`)
 `institutions.city`, `control`, `scorecard_name`, `scorecard_match` ('opeid' | 'name'), `scorecard_updated_at`, plus the

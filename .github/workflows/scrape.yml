@@ -50,8 +50,18 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m neu_scraper.main scorecard
-        # Exit code 2 = the Scorecard file's columns changed.
+        run: |
+          set +e
+          python -m neu_scraper.main scorecard
+          code=$?
+          set -e
+          case "$code" in
+            0) ;;
+            1) echo "::warning title=College Scorecard::download failed after retries; existing state/tuition values kept, retried next week" ;;
+            *) echo "::error title=College Scorecard::file layout changed (exit $code)"; exit "$code" ;;
+          esac
+        # Exit code 2 = the Scorecard file's columns changed: fail loudly. Exit 1 = the download host refused us;
+        # the data is annual and the previous values stay in place, so that only warns.
 
       - name: Row counts
         if: always()

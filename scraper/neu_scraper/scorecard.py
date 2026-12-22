@@ -50,6 +50,10 @@ class ScorecardLayoutError(Exception):
     """The downloaded file no longer has the columns this module depends on."""
 
 
+class ScorecardDownloadError(Exception):
+    """The Scorecard host would not serve the file, even after retries. Exit 1, not a layout change."""
+
+
 @dataclass(frozen=True)
 class ScorecardRow:
     unitid: int
@@ -85,21 +89,32 @@ def _int(v: str) -> int | None:
         return None
 
 
-def download(path: Path = CACHE_PATH, max_age_days: int = MAX_CACHE_AGE_DAYS, force: bool = False) -> Path:
+def download(path: Path = CACHE_PATH, max_age_days: int = MAX_CACHE_AGE_DAYS, force: bool = False,
+             attempts: int = 4) -> Path:
     if not force and path.exists() and time.time() - path.stat().st_mtime < max_age_days * 86400:
         log.info("using cached Scorecard file %s", path)
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    log.info("downloading %s", SCORECARD_URL)
-    with requests.get(SCORECARD_URL, headers={"User-Agent": USER_AGENT}, timeout=300, stream=True) as resp:
-        resp.raise_for_status()
-        tmp = path.with_suffix(".part")
-        with open(tmp, "wb") as fh:
-            for chunk in resp.iter_content(1 << 20):
-                fh.write(chunk)
-        tmp.replace(path)
-    log.info("saved %s (%.1f MB)", path, path.stat().st_size / 1e6)
-    return path
+    tmp = path.with_suffix(".part")
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        log.info("downloading %s (attempt %d/%d)", SCORECARD_URL, attempt, attempts)
+        try:
+            with requests.get(SCORECARD_URL, headers={"User-Agent": USER_AGENT}, timeout=300, stream=True) as resp:
+                resp.raise_for_status()
+                with open(tmp, "wb") as fh:
+                    for chunk in resp.iter_content(1 << 20):
+                        fh.write(chunk)
+            tmp.replace(path)
+            log.info("saved %s (%.1f MB)", path, path.stat().st_size / 1e6)
+            return path
+        except requests.RequestException as exc:  # refused, reset, 403/429/5xx, timeout: the host is flaky from CI
+            last = exc
+            if attempt < attempts:
+                wait = 10 * 3 ** (attempt - 1)  # 10 s, 30 s, 90 s
+                log.warning("Scorecard download failed (%s), retrying in %ds", exc, wait)
+                time.sleep(wait)
+    raise ScorecardDownloadError(f"could not download the College Scorecard file after {attempts} attempts: {last}")
 
 
 def load_rows(zip_path: Path) -> list[ScorecardRow]:

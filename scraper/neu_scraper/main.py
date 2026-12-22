@@ -187,6 +187,9 @@ def cmd_scorecard(args: argparse.Namespace) -> int:
     except sc.ScorecardLayoutError as exc:
         log.critical("SCORECARD FILE LAYOUT CHANGED: %s", exc)
         return 2
+    except sc.ScorecardDownloadError as exc:
+        log.critical("%s (existing state/sector/tuition values are kept; rerun later)", exc)
+        return 1
     log.info("%d Scorecard rows with a 6-digit OPEID", len(rows))
     conn = db.connect(os.environ["DATABASE_URL"])
     db.apply_schema(conn)
