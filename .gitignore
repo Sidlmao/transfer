@@ -14,3 +14,4 @@ scraper/.scrape.pid
 web/tsconfig.tsbuildinfo
 .claude/skills/
 .DS_Store
+.env*

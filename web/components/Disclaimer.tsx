@@ -5,7 +5,8 @@ export const OFFICIAL_URL =
 
 export default async function Disclaimer() {
   const at = await lastScrapedAt();
-  const date = at ? at.toISOString().slice(0, 10) : "unknown";
+  // Show the date in Boston's time zone, not UTC, so an evening scrape does not read as "tomorrow".
+  const date = at ? at.toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "unknown";
   return (
     <aside className="disclaimer" role="note">
       <strong>Unofficial.</strong> Evaluations are a guide and can change. Get advisor approval before taking a
