@@ -43,7 +43,8 @@ jobs:
             smoke)       python -m neu_scraper.main scrape --limit 3 ;;
             *)           python -m neu_scraper.main scrape --incremental ;;
           esac
-        # Exit code 2 = page layout changed; 1 = some schools failed. Either fails the job loudly.
+        # Exit code 2 = page layout changed; 1 = more than a few schools unreachable, or the database went away.
+        # Up to 3 (or 2%) unreachable schools only warn: they keep no scrape date and are retried next run.
 
       - name: College Scorecard join (state, 2-year/4-year, tuition)
         if: ${{ !cancelled() }}

@@ -8,11 +8,13 @@
   python -m neu_scraper.main scorecard             # download College Scorecard, fill state/sector/tuition
   python -m neu_scraper.main stats
 
-Exit codes: 0 ok, 1 some schools failed or the database went away, 2 page layout changed (parser could not understand the site).
+Exit codes: 0 ok (a few unreachable schools are tolerated and retried next run), 1 too many schools failed, the run
+was interrupted or the database went away, 2 page layout changed (parser could not understand the site).
 """
 from __future__ import annotations
 
 import argparse
+import math
 import json
 import logging
 import os
@@ -49,6 +51,24 @@ def scrape_school(client: Client, fice_raw: str) -> tuple[SchoolPage, list[Equiv
     return page, rules, stats
 
 
+def failures_tolerated(attempted: int) -> int:
+    """How many unreachable schools a run may have and still exit 0: 3, or 2% of the schools attempted if more.
+
+    Northeastern's server drops the odd request even after six retries; a school that fails keeps no scrape date, so the
+    next run picks it up again. Anything beyond this is a real outage and should turn the Actions job red."""
+    return max(3, math.ceil(attempted * 0.02))
+
+
+def exit_code(status: str, failed: int = 0, attempted: int = 0) -> int:
+    if status == "layout_changed":
+        return 2
+    if status == "ok":
+        return 0
+    if status == "partial" and failed and failed <= failures_tolerated(attempted):
+        return 0
+    return 1
+
+
 def cmd_scrape(args: argparse.Namespace) -> int:
     client = Client(delay=args.delay)
     mode = "full" if args.full else "incremental" if args.incremental else "resume"
@@ -78,6 +98,7 @@ def cmd_scrape(args: argparse.Namespace) -> int:
     log.info("mode=%s, %d schools to process", mode, len(targets))
 
     scraped = skipped = failed = rules_total = 0
+    failed_schools: list[str] = []
     status = "ok"
     note = None
     t0 = time.monotonic()
@@ -108,6 +129,7 @@ def cmd_scrape(args: argparse.Namespace) -> int:
                          stats["fallback_requests"], stats["still_missing"], client.requests_made)
             except FetchError as exc:
                 failed += 1
+                failed_schools.append(f"{t['fice']} {t['name']}")
                 log.error("%s: giving up on this school: %s", label, exc)
             if conn is not None and n % 10 == 0:
                 conn.call(db.update_run, run_id, schools_scraped=scraped, schools_skipped=skipped, schools_failed=failed,
@@ -122,11 +144,19 @@ def cmd_scrape(args: argparse.Namespace) -> int:
         status, note = "partial", "interrupted"
         log.warning("interrupted; progress is saved per school, rerun to resume")
     finally:
+        interrupted = note == "interrupted"
         if failed and status == "ok":
             status = "partial"
+        if failed_schools and not note:
+            note = f"{failed} unreachable, retried next run: " + "; ".join(failed_schools)
+        code = 1 if interrupted else exit_code(status, failed, len(targets))
         elapsed = time.monotonic() - t0
-        log.info("done in %.0fs: scraped=%d skipped=%d failed=%d rules=%d requests=%d status=%s",
-                 elapsed, scraped, skipped, failed, rules_total, client.requests_made, status)
+        log.info("done in %.0fs: scraped=%d skipped=%d failed=%d rules=%d requests=%d status=%s exit=%d",
+                 elapsed, scraped, skipped, failed, rules_total, client.requests_made, status, code)
+        if failed_schools:
+            level = log.warning if code == 0 else log.error
+            level("%d of %d schools unreachable after retries (tolerated: %d): %s", failed, len(targets),
+                  failures_tolerated(len(targets)), "; ".join(failed_schools))
         if conn is not None:
             try:
                 conn.call(db.finish_run, run_id, status, note, schools_scraped=scraped, schools_skipped=skipped,
@@ -137,7 +167,7 @@ def cmd_scrape(args: argparse.Namespace) -> int:
             conn.close()
         if dry_out is not None:
             dry_out.close()
-    return {"ok": 0, "partial": 1, "failed": 1, "layout_changed": 2}[status]
+    return code
 
 
 def cmd_init_db(args: argparse.Namespace) -> int:

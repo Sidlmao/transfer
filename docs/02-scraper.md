@@ -27,7 +27,9 @@ Flags: `--delay 1.5` (seconds between requests, plus 0 to 0.5 s jitter), `--resc
 
 ## Behaviour
 - One request at a time. Descriptive User-Agent. Retries on connection errors, timeouts, 429 and 5xx with exponential
-  backoff (2, 4, 8 ... 60 s, six attempts); then the school is logged as failed and the run continues (exit code 1).
+  backoff (2, 4, 8 ... 60 s, six attempts); then the school is logged as failed and the run continues. The run row's
+  `note` names the failed schools. Up to 3 unreachable schools (2% on big runs) still exit 0, since they keep no
+  scrape date and the next run retries them; more than that exits 1 and turns the Actions job red.
 - Per school: 1 request for the school page, 1 per department, plus up to 40 single-course requests for courses that
   appear in the dropdown but in no department result.
 - Each school is written in one transaction (delete old rows, insert new, set `scraped_at`), so an interrupted run
