@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "incremental (default) | resume | full"
+        description: "incremental (default) | resume | full | smoke (3 schools, to test the setup)"
         default: incremental
 
 concurrency:
@@ -40,6 +40,7 @@ jobs:
           case "$MODE" in
             full)        python -m neu_scraper.main scrape --full ;;
             resume)      python -m neu_scraper.main scrape ;;
+            smoke)       python -m neu_scraper.main scrape --limit 3 ;;
             *)           python -m neu_scraper.main scrape --incremental ;;
           esac
         # Exit code 2 = page layout changed; 1 = some schools failed. Either fails the job loudly.
