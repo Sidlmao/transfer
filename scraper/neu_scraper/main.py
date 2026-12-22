@@ -35,19 +35,28 @@ MAX_COURSE_FALLBACKS = 40  # per school: codes in the dropdown that no departmen
 def scrape_school(client: Client, fice_raw: str) -> tuple[SchoolPage, list[Equivalency], dict]:
     page = parse_school_page(client.school_page(fice_raw))
     rows: list[Equivalency] = []
+    failed_depts: list[str] = []
     for dept in page.departments:
-        rows.extend(parse_results(client.department_page(fice_raw, dept)))
+        try:
+            rows.extend(parse_results(client.department_page(fice_raw, dept)))
+        except FetchError as exc:
+            # Schools with hundreds of courses in one department: the server cannot build that page before its
+            # firewall cuts it off. Every course is still answerable one at a time, so fall back to that below.
+            failed_depts.append(dept.strip())
+            log.warning("%s department %r unavailable (%s); fetching its courses one by one", fice_raw.strip(), dept.strip(), exc)
     raw_count = len(rows)
     # Courses listed in the dropdown but absent from every department result: ask for them one by one.
     seen = {c for r in rows for c in r.transfer_codes}
     missing = [c.code for c in page.courses if c.code not in seen]
+    cap = len(missing) if failed_depts else MAX_COURSE_FALLBACKS  # a failed department means every course is missing
     fallbacks = 0
-    for code in missing[:MAX_COURSE_FALLBACKS]:
+    for code in missing[:cap]:
         rows.extend(parse_results(client.course_page(fice_raw, code)))
         fallbacks += 1
     rules = dedupe(rows)
-    stats = {"departments": len(page.departments), "courses": len(page.courses), "raw_rows": raw_count,
-             "fallback_requests": fallbacks, "still_missing": max(0, len(missing) - fallbacks), "rules": len(rules)}
+    stats = {"departments": len(page.departments), "failed_departments": len(failed_depts), "courses": len(page.courses),
+             "raw_rows": raw_count, "fallback_requests": fallbacks, "still_missing": max(0, len(missing) - fallbacks),
+             "rules": len(rules)}
     return page, rules, stats
 
 
@@ -124,8 +133,10 @@ def cmd_scrape(args: argparse.Namespace) -> int:
                     conn.call(db.write_school, t["fice"], page, rules)
                 scraped += 1
                 rules_total += len(rules)
-                log.info("%s: depts=%d courses=%d rows=%d -> rules=%d fallbacks=%d missing=%d (%d req total)",
-                         label, stats["departments"], stats["courses"], stats["raw_rows"], stats["rules"],
+                log.info("%s: depts=%d%s courses=%d rows=%d -> rules=%d fallbacks=%d missing=%d (%d req total)",
+                         label, stats["departments"],
+                         f" ({stats['failed_departments']} unavailable)" if stats["failed_departments"] else "",
+                         stats["courses"], stats["raw_rows"], stats["rules"],
                          stats["fallback_requests"], stats["still_missing"], client.requests_made)
             except FetchError as exc:
                 failed += 1

@@ -32,6 +32,12 @@ Flags: `--delay 1.5` (seconds between requests, plus 0 to 0.5 s jitter), `--resc
   scrape date and the next run retries them; more than that exits 1 and turns the Actions job red.
 - Per school: 1 request for the school page, 1 per department, plus up to 40 single-course requests for courses that
   appear in the dropdown but in no department result.
+- Department pages get two attempts, not six. Seven study-abroad partners (IE University, Lund, Singapore Management,
+  Technical University of Denmark, Carlos III, University of Amsterdam, Vrije Universiteit) list 300 to 600 courses in
+  one department; Northeastern's server cannot build that page before its firewall answers "Request Rejected" (~105 s).
+  When a department cannot be fetched the scraper asks for every course of that school one at a time instead (about
+  1.5 s each), with no cap, and logs `depts=1 (1 unavailable)`. A "Request Rejected" body is treated as a fetch
+  failure, never as a layout change.
 - Each school is written in one transaction (delete old rows, insert new, set `scraped_at`), so an interrupted run
   resumes cleanly. Progress rows are kept in `scrape_runs`.
 - Rows are de-duplicated by `rule_hash` (normalized transfer codes + normalized NEU codes), because a department query

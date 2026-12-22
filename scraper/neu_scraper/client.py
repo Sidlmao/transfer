@@ -21,6 +21,13 @@ class FetchError(Exception):
     pass
 
 
+class RejectedError(FetchError):
+    """The site's firewall answered with its 'Request Rejected' page instead of results."""
+
+
+REJECTED_MARKER = "<title>Request Rejected</title>"
+
+
 class Client:
     def __init__(self, delay: float = 1.5, jitter: float = 0.5, max_attempts: int = 6, timeout: float = 45.0):
         self.delay = delay
@@ -37,9 +44,10 @@ class Client:
         if wait > 0:
             time.sleep(wait)
 
-    def _post(self, data: dict[str, str]) -> str:
+    def _post(self, data: dict[str, str], max_attempts: int | None = None) -> str:
+        max_attempts = max_attempts or self.max_attempts
         last_exc: Exception | None = None
-        for attempt in range(1, self.max_attempts + 1):
+        for attempt in range(1, max_attempts + 1):
             self._pace()
             self._last_request_at = time.monotonic()
             self.requests_made += 1
@@ -50,13 +58,21 @@ class Client:
                 resp.raise_for_status()
                 # The server sends no charset; the content is ASCII/latin-1 in practice.
                 resp.encoding = resp.encoding or "latin-1"
+                if REJECTED_MARKER in resp.text[:400]:
+                    # The site's web firewall gives up on queries the backend takes too long to answer (department
+                    # pages of schools with hundreds of courses). Retrying only repeats the wait.
+                    raise RejectedError("server rejected the request (backend too slow for this query)")
                 return resp.text
+            except RejectedError:
+                raise
             except (requests.RequestException, FetchError) as exc:
                 last_exc = exc
+                if attempt == max_attempts:
+                    break
                 backoff = min(2**attempt, 60) + random.uniform(0, 1)
-                log.warning("request failed (%s) attempt %d/%d, retrying in %.0fs", exc, attempt, self.max_attempts, backoff)
+                log.warning("request failed (%s) attempt %d/%d, retrying in %.0fs", exc, attempt, max_attempts, backoff)
                 time.sleep(backoff)
-        raise FetchError(f"gave up after {self.max_attempts} attempts: {last_exc}")
+        raise FetchError(f"gave up after {max_attempts} attempts: {last_exc}")
 
     def institutions_page(self) -> str:
         return self._post({"SiteEntered": "True"})
@@ -65,7 +81,10 @@ class Client:
         return self._post({"SiteEntered": "FICE", "FICE": fice_raw})
 
     def department_page(self, fice_raw: str, dept_raw: str) -> str:
-        return self._post({"SiteEntered": "TSeg", "FICE": fice_raw, "tseg": dept_raw, "TransferCourse": ""})
+        # Two attempts only: a department the server cannot answer in 45 s twice will not appear on the sixth try,
+        # and the caller falls back to one request per course.
+        return self._post({"SiteEntered": "TSeg", "FICE": fice_raw, "tseg": dept_raw, "TransferCourse": ""},
+                          max_attempts=min(2, self.max_attempts))
 
     def course_page(self, fice_raw: str, course_code: str) -> str:
         return self._post({"SiteEntered": "undefined", "FICE": fice_raw, "tseg": "", "TransferCourse": course_code})
