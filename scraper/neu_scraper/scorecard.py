@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import re
 import time
 import zipfile
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,10 @@ log = logging.getLogger(__name__)
 
 SCORECARD_URL = "https://ed-public-download.scorecard.network/downloads/Most-Recent-Cohorts-Institution.zip"
 CACHE_PATH = Path(__file__).resolve().parents[1] / ".cache" / "scorecard-institution.zip"
+# Committed copy of just the columns below (~6,700 rows, ~400 KB): the download host refuses GitHub's runners, and the
+# data is annual, so the weekly job reads this file. Refresh it with `scorecard --refresh` and commit the result.
+TRIMMED_PATH = Path(__file__).resolve().parents[1] / "data" / "scorecard-institution.csv"
+SOURCE_PATH = TRIMMED_PATH.with_name("scorecard-source.json")
 MAX_CACHE_AGE_DAYS = 30
 REQUIRED_COLUMNS = ["UNITID", "OPEID6", "INSTNM", "CITY", "STABBR", "CONTROL", "ICLEVEL", "MAIN", "CURROPER",
                     "TUITIONFEE_IN", "TUITIONFEE_OUT"]
@@ -117,27 +123,64 @@ def download(path: Path = CACHE_PATH, max_age_days: int = MAX_CACHE_AGE_DAYS, fo
     raise ScorecardDownloadError(f"could not download the College Scorecard file after {attempts} attempts: {last}")
 
 
-def load_rows(zip_path: Path) -> list[ScorecardRow]:
-    with zipfile.ZipFile(zip_path) as zf:
-        names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-        if len(names) != 1:
-            raise ScorecardLayoutError(f"expected one CSV in the zip, found {names}")
-        with zf.open(names[0]) as raw:
-            reader = csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
-            missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
-            if missing:
-                raise ScorecardLayoutError(f"Scorecard CSV is missing columns {missing}")
-            rows = []
+@contextmanager
+def _open_csv(path: Path):
+    """Yield a csv.DictReader over the Scorecard CSV, whether `path` is the official zip or a plain .csv."""
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as zf:
+            names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+            if len(names) != 1:
+                raise ScorecardLayoutError(f"expected one CSV in the zip, found {names}")
+            with zf.open(names[0]) as raw:
+                yield csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
+    else:
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            yield csv.DictReader(fh)
+
+
+def trim(src: Path, out: Path = TRIMMED_PATH, source_note: Path = SOURCE_PATH) -> int:
+    """Write only REQUIRED_COLUMNS of the Scorecard file to `out`, plus a small provenance file. Returns rows written."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with _open_csv(src) as reader:
+        missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ScorecardLayoutError(f"Scorecard CSV is missing columns {missing}")
+        tmp = out.with_suffix(".part")
+        n = 0
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=REQUIRED_COLUMNS, lineterminator="\n")
+            w.writeheader()
             for r in reader:
-                opeid6 = (r["OPEID6"] or "").strip()
-                if len(opeid6) != 6:
-                    continue
-                rows.append(ScorecardRow(
-                    unitid=_int(r["UNITID"]) or 0, opeid6=opeid6, name=r["INSTNM"].strip(), city=r["CITY"].strip(),
-                    state=r["STABBR"].strip(), control=_int(r["CONTROL"]), iclevel=_int(r["ICLEVEL"]),
-                    main=r["MAIN"] == "1", operating=r["CURROPER"] == "1",
-                    tuition_in=_int(r["TUITIONFEE_IN"]), tuition_out=_int(r["TUITIONFEE_OUT"]),
-                ))
+                w.writerow({c: r[c] for c in REQUIRED_COLUMNS})
+                n += 1
+        tmp.replace(out)
+    source_note.write_text(json.dumps({
+        "source": SCORECARD_URL,
+        "downloaded": time.strftime("%Y-%m-%d", time.gmtime(src.stat().st_mtime)),
+        "columns": REQUIRED_COLUMNS,
+        "rows": n,
+        "note": "College Scorecard, Most Recent Institution-Level Data (U.S. Department of Education, public domain). "
+                "Regenerate with: python -m neu_scraper.main scorecard --refresh",
+    }, indent=1) + "\n")
+    return n
+
+
+def load_rows(path: Path) -> list[ScorecardRow]:
+    with _open_csv(path) as reader:
+        missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ScorecardLayoutError(f"Scorecard CSV is missing columns {missing}")
+        rows = []
+        for r in reader:
+            opeid6 = (r["OPEID6"] or "").strip()
+            if len(opeid6) != 6:
+                continue
+            rows.append(ScorecardRow(
+                unitid=_int(r["UNITID"]) or 0, opeid6=opeid6, name=r["INSTNM"].strip(), city=r["CITY"].strip(),
+                state=r["STABBR"].strip(), control=_int(r["CONTROL"]), iclevel=_int(r["ICLEVEL"]),
+                main=r["MAIN"] == "1", operating=r["CURROPER"] == "1",
+                tuition_in=_int(r["TUITIONFEE_IN"]), tuition_out=_int(r["TUITIONFEE_OUT"]),
+            ))
     if len(rows) < MIN_ROWS:
         raise ScorecardLayoutError(f"only {len(rows)} usable rows in Scorecard file (expected >= {MIN_ROWS})")
     return rows

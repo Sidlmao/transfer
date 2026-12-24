@@ -5,7 +5,8 @@
   python -m neu_scraper.main scrape --full          # every school, department level
   python -m neu_scraper.main scrape --incremental   # weekly: refetch school pages, re-scrape only changed ones
   python -m neu_scraper.main scrape --dry-run out.jsonl --limit 3   # no database, write JSON lines
-  python -m neu_scraper.main scorecard             # download College Scorecard, fill state/sector/tuition
+  python -m neu_scraper.main scorecard             # fill state/sector/tuition from the committed Scorecard extract
+  python -m neu_scraper.main scorecard --refresh   # yearly: download the official file, rewrite scraper/data/, commit
   python -m neu_scraper.main stats
   python -m neu_scraper.main rehash                 # after changing inventory_hash: recompute it offline for every school
 
@@ -194,7 +195,16 @@ def cmd_scorecard(args: argparse.Namespace) -> int:
     from . import scorecard as sc
 
     try:
-        path = Path(args.file) if args.file else sc.download(force=args.refresh)
+        if args.file:
+            path = Path(args.file)
+        elif args.refresh or not sc.TRIMMED_PATH.exists():
+            # Download the official zip and rewrite the committed trimmed copy (commit it afterwards).
+            n = sc.trim(sc.download(force=args.refresh))
+            log.info("wrote %d rows to %s; commit it so the weekly job uses the new data", n, sc.TRIMMED_PATH)
+            path = sc.TRIMMED_PATH
+        else:
+            path = sc.TRIMMED_PATH
+            log.info("using committed Scorecard extract %s (run with --refresh to download a new one)", path)
         rows = sc.load_rows(path)
     except sc.ScorecardLayoutError as exc:
         log.critical("SCORECARD FILE LAYOUT CHANGED: %s", exc)
@@ -247,8 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     sub.add_parser("rehash", help="recompute change-detection hashes from stored data (after the hash function changes)").set_defaults(fn=cmd_rehash)
     sc = sub.add_parser("scorecard", help="join institutions to the College Scorecard (state, sector, tuition)")
-    sc.add_argument("--file", help="use this Scorecard zip instead of downloading")
-    sc.add_argument("--refresh", action="store_true", help="ignore the 30-day cache and download again")
+    sc.add_argument("--file", help="use this Scorecard zip or csv instead of the committed extract")
+    sc.add_argument("--refresh", action="store_true", help="download the official file again and rewrite the committed extract")
     sc.add_argument("--report", metavar="PATH.json", help="write matched/unmatched lists for review")
     sc.set_defaults(fn=cmd_scorecard)
     s = sub.add_parser("scrape")

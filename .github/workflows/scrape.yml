@@ -60,8 +60,8 @@ jobs:
             1) echo "::warning title=College Scorecard::download failed after retries; existing state/tuition values kept, retried next week" ;;
             *) echo "::error title=College Scorecard::file layout changed (exit $code)"; exit "$code" ;;
           esac
-        # Exit code 2 = the Scorecard file's columns changed: fail loudly. Exit 1 = the download host refused us;
-        # the data is annual and the previous values stay in place, so that only warns.
+        # Reads the committed extract scraper/data/scorecard-institution.csv (the download host refuses CI runners).
+        # Exit code 2 = that file's columns changed: fail loudly. Exit 1 = any other recoverable problem: warn only.
 
       - name: Row counts
         if: always()

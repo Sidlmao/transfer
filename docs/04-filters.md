@@ -51,10 +51,15 @@ They stay in the database with blank Scorecard fields and sort last in Mode A. `
     python -m neu_scraper.main scorecard --file path.zip   # offline
     python -m neu_scraper.main scorecard --report r.json   # also write matched + unmatched lists
 
-Exit code 2 if the Scorecard file is missing an expected column or has fewer than 5,000 rows (layout change). The
-download retries four times (10 s, 30 s, 90 s between tries) and exits 1 if the host still refuses; the previous values
-stay in the database. The weekly GitHub Actions job runs this step after the scrape, fails on exit 2 and only warns
-on exit 1.
+The join reads a committed extract, `scraper/data/scorecard-institution.csv` (the 11 columns above, 6,681 rows,
+about 500 KB; provenance in `scorecard-source.json` beside it). The official download host refused every request
+from GitHub's runners, and the data is annual, so the weekly job never downloads anything. To update, run
+`python -m neu_scraper.main scorecard --refresh` locally (downloads the 23 MB zip with retries, rewrites the extract,
+runs the join) and commit the two files in `scraper/data/`.
+
+Exit code 2 if the file is missing an expected column or has fewer than 5,000 rows (layout change). Exit 1 if a
+`--refresh` download fails after four attempts (10 s, 30 s, 90 s between tries); the previous values stay in the
+database. The Actions job fails on exit 2 and only warns on exit 1.
 
 ## Schema additions (`db/schema.sql`, applied with `alter table ... add column if not exists`)
 `institutions.city`, `control`, `scorecard_name`, `scorecard_match` ('opeid' | 'name'), `scorecard_updated_at`, plus the

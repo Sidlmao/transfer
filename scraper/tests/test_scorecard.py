@@ -145,3 +145,32 @@ def test_download_gives_up_with_download_error(tmp_path, monkeypatch):
     with pytest.raises(sc.ScorecardDownloadError):
         sc.download(path=tmp_path / "sc.zip", force=True, attempts=2)
     assert not (tmp_path / "sc.zip").exists()
+
+
+def test_trim_writes_required_columns_and_loads_back(tmp_path, monkeypatch):
+    from neu_scraper import scorecard as sc
+
+    monkeypatch.setattr(sc, "MIN_ROWS", 1)
+    header = sc.REQUIRED_COLUMNS + ["EXTRA_COL"]
+    row = {"UNITID": "1", "OPEID6": "001002", "INSTNM": "Alpha College", "CITY": "X", "STABBR": "MA", "CONTROL": "1",
+           "ICLEVEL": "1", "MAIN": "1", "CURROPER": "1", "TUITIONFEE_IN": "100", "TUITIONFEE_OUT": "200", "EXTRA_COL": "junk"}
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=header)
+    w.writeheader(); w.writerow(row)
+    zp = tmp_path / "sc.zip"
+    with zipfile.ZipFile(zp, "w") as zf:
+        zf.writestr("Most-Recent-Cohorts-Institution.csv", buf.getvalue())
+    out = tmp_path / "data" / "trimmed.csv"
+    n = sc.trim(zp, out=out, source_note=tmp_path / "data" / "source.json")
+    assert n == 1
+    assert out.read_text().splitlines()[0] == ",".join(sc.REQUIRED_COLUMNS)  # EXTRA_COL dropped
+    rows = sc.load_rows(out)  # plain .csv path works, same as the zip
+    assert rows[0].name == "Alpha College" and rows[0].tuition_in == 100
+    assert (tmp_path / "data" / "source.json").exists()
+
+
+def test_committed_extract_is_present_and_usable():
+    from neu_scraper import scorecard as sc
+
+    rows = sc.load_rows(sc.TRIMMED_PATH)
+    assert len(rows) >= sc.MIN_ROWS

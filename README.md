@@ -81,7 +81,8 @@ Why the session pooler: Supabase's direct host is IPv6-only on most plans and Gi
     .venv/bin/python -m neu_scraper.main init-db            # applies db/schema.sql (idempotent)
     .venv/bin/python -m neu_scraper.main scrape --limit 5   # smoke test
     .venv/bin/python -m neu_scraper.main scrape             # full first pass: ~50k requests, ~20 h, resumable
-    .venv/bin/python -m neu_scraper.main scorecard          # state / sector / tuition join
+    .venv/bin/python -m neu_scraper.main scorecard          # state / sector / tuition join from scraper/data/ (committed extract)
+    .venv/bin/python -m neu_scraper.main scorecard --refresh  # yearly: download the official Scorecard file, rewrite the extract, commit it
     .venv/bin/python -m neu_scraper.main stats
 
 On a Mac run the long scrape as `caffeinate -i .venv/bin/python -m neu_scraper.main scrape` so idle sleep does not
@@ -110,6 +111,7 @@ loudly if the page layout or the Scorecard columns change. Manual runs accept a 
     db/schema.sql                 Postgres schema, idempotent
     scraper/neu_scraper/          client.py (HTTP), parser.py (HTML), normalize.py, db.py, scorecard.py, main.py (CLI)
     scraper/tests/                pytest; fixtures/ holds saved HTML from the official site
+    scraper/data/                 College Scorecard extract (11 columns) the tuition/state join reads; refresh yearly
     web/app/                      Next.js routes: /, /neu/[code], /school/[fice], /about, /api/*
     web/components/               SearchBox, Filters, RulesTable, Disclaimer, SchoolCourseFilter
     web/lib/                      db.ts (pg pool), queries.ts (SQL), normalize.ts, filters.ts (+ tests)

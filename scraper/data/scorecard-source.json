@@ -1,0 +1,19 @@
+{
+ "source": "https://ed-public-download.scorecard.network/downloads/Most-Recent-Cohorts-Institution.zip",
+ "downloaded": "2026-12-22",
+ "columns": [
+  "UNITID",
+  "OPEID6",
+  "INSTNM",
+  "CITY",
+  "STABBR",
+  "CONTROL",
+  "ICLEVEL",
+  "MAIN",
+  "CURROPER",
+  "TUITIONFEE_IN",
+  "TUITIONFEE_OUT"
+ ],
+ "rows": 6681,
+ "note": "College Scorecard, Most Recent Institution-Level Data (U.S. Department of Education, public domain). Regenerate with: python -m neu_scraper.main scorecard --refresh"
+}
