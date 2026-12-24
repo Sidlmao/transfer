@@ -165,6 +165,22 @@ export async function rulesForSchool(fice: string, course?: string): Promise<Rul
   );
 }
 
+export type SiteStats = { rules: number; schools: number; courses: number };
+
+/** Headline counts for the home page: transferable rules, schools with at least one, searchable NEU courses. */
+export async function siteStats(): Promise<SiteStats | null> {
+  try {
+    const rows = await query<{ rules: string; schools: string; courses: string }>(`
+      select (select count(*) from equivalencies where not is_no_transfer) as rules,
+             (select count(distinct fice) from equivalencies where not is_no_transfer) as schools,
+             (select count(*) from neu_course_summary) as courses`);
+    const r = rows[0];
+    return r ? { rules: Number(r.rules), schools: Number(r.schools), courses: Number(r.courses) } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function lastScrapedAt(): Promise<Date | null> {
   try {
     const rows = await query<{ at: Date | null }>(`select max(scraped_at) as at from institutions`);

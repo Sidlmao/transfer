@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { looksLikeCode, normalizeCode } from "@/lib/normalize";
+import { looksLikeCode, normalizeCode, prettyCode } from "@/lib/normalize";
 
 type Mode = "neu" | "school";
 type Suggestion = { key: string; label: string; detail?: string; href: string };
@@ -30,13 +30,13 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
         const data = await res.json();
         const list: Suggestion[] = mode === "neu"
           ? data.results.map((r: { code_norm: string; code: string; title: string; school_count: number }) => ({
-              key: r.code_norm, label: r.code,
+              key: r.code_norm, label: prettyCode(r.code_norm),
               detail: `${r.title || ""}${r.title ? " · " : ""}${r.school_count} school${r.school_count === 1 ? "" : "s"}`,
               href: `/neu/${r.code_norm}`,
             }))
           : data.results.map((r: { fice: string; name: string; state: string | null; sector: string | null; rule_count: number | null }) => ({
               key: r.fice, label: r.name,
-              detail: [r.state, r.sector, r.rule_count != null ? `${r.rule_count} rules` : null].filter(Boolean).join(" · "),
+              detail: [r.state, r.sector, r.rule_count != null ? `${r.rule_count} evaluations` : null].filter(Boolean).join(" · "),
               href: `/school/${r.fice}`,
             }));
         setItems(list); setActive(-1); setOpen(true);
@@ -68,11 +68,11 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
       <div className="modes" role="radiogroup" aria-label="Search mode">
         <label className={mode === "neu" ? "on" : ""}>
           <input type="radio" name="mode" value="neu" checked={mode === "neu"} onChange={() => { setMode("neu"); setItems([]); }} />
-          I know the Northeastern course
+          By Northeastern course
         </label>
         <label className={mode === "school" ? "on" : ""}>
           <input type="radio" name="mode" value="school" checked={mode === "school"} onChange={() => { setMode("school"); setItems([]); }} />
-          I know the outside school
+          By outside school
         </label>
       </div>
       <div className="box">
@@ -84,7 +84,7 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
           onKeyDown={onKey}
           onFocus={() => items.length && setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
-          placeholder={mode === "neu" ? "Northeastern course, e.g. CS 3200 or “linear algebra”" : "School name, e.g. Bunker Hill Community College"}
+          placeholder={mode === "neu" ? "Northeastern course, e.g. MATH 1341 or “calculus”" : "School name, e.g. Bunker Hill Community College"}
           aria-label={mode === "neu" ? "Northeastern course" : "Outside school"}
           aria-autocomplete="list"
           aria-controls={listId}
@@ -107,8 +107,8 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
       </div>
       <p className="hint">
         {mode === "neu"
-          ? "Shows every outside course already approved as equivalent. Prefixes work: “CS 32” lists all CS 32xx courses."
-          : "Pick a school, then look up one of its courses to see what it counts as at Northeastern."}
+          ? "Press Enter or pick a suggestion. A prefix like “CS 32” lists every CS 32xx course at once."
+          : "Pick a school to see everything Northeastern has evaluated there, then look up one of its courses."}
       </p>
     </form>
   );

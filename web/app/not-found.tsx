@@ -1,4 +1,10 @@
 import Link from "next/link";
+
 export default function NotFound() {
-  return (<><h1>Not found</h1><p>That school code is not in the official list. <Link href="/">Back to search</Link>.</p></>);
+  return (
+    <div className="empty">
+      <h1>Page not found</h1>
+      <p>That school code or page is not in the list. <Link href="/">Back to search</Link>.</p>
+    </div>
+  );
 }

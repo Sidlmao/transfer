@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function SchoolCourseFilter({ fice, initial }: { fice: string; initial: string }) {
   const router = useRouter();
+  const listId = useId();
   const [q, setQ] = useState(initial);
   const [items, setItems] = useState<{ code: string; title: string }[]>([]);
 
@@ -20,8 +21,9 @@ export default function SchoolCourseFilter({ fice, initial }: { fice: string; in
 
   return (
     <form className="filter" onSubmit={(e) => { e.preventDefault(); router.push(`/school/${fice}${q.trim() ? `?course=${encodeURIComponent(q.trim())}` : ""}`); }}>
-      <input list={`courses-${fice}`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Course at this school, e.g. MAT 281" aria-label="Course at this school" />
-      <datalist id={`courses-${fice}`}>
+      <label className="lbl" htmlFor={`course-${fice}`}>Find a course at this school</label>
+      <input id={`course-${fice}`} list={listId} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. MAT 281 or “calculus”" autoComplete="off" />
+      <datalist id={listId}>
         {items.map((it) => <option key={it.code} value={it.code}>{it.title}</option>)}
       </datalist>
       <button type="submit">Look up</button>

@@ -23,35 +23,35 @@ export default function Filters({ facets, selected }: { facets: Facets; selected
       <label>
         State
         <select name="state" value={selected.state ?? ""} onChange={(e) => update("state", e.target.value)}>
-          <option value="">All ({facets.total})</option>
+          <option value="">All states ({facets.total})</option>
           {facets.states.map((s) => (
             <option key={s.value} value={s.value}>{s.value} ({s.count})</option>
           ))}
         </select>
       </label>
       <label>
-        Type
+        School type
         <select name="sector" value={has(SECTORS, selected.sector) ? selected.sector ?? "" : ""} onChange={(e) => update("sector", e.target.value)}>
-          <option value="">Any</option>
+          <option value="">Any type</option>
           {facets.sectors.map((s) => (
-            <option key={s.value} value={s.value}>{s.value} ({s.count})</option>
+            <option key={s.value} value={s.value}>{s.value === "2-year" ? "2-year (community college)" : s.value} ({s.count})</option>
           ))}
         </select>
       </label>
       <label>
-        Control
+        Public or private
         <select name="control" value={has(CONTROLS, selected.control) ? selected.control ?? "" : ""} onChange={(e) => update("control", e.target.value)}>
-          <option value="">Any</option>
+          <option value="">Either</option>
           {facets.controls.map((s) => (
             <option key={s.value} value={s.value}>{s.value} ({s.count})</option>
           ))}
         </select>
       </label>
       <label>
-        Sort
+        Sort by
         <select name="sort" value={selected.sort} onChange={(e) => update("sort", e.target.value)}>
           <option value="tuition">Lowest tuition first</option>
-          <option value="name">School name</option>
+          <option value="name">School name A to Z</option>
         </select>
       </label>
       <noscript><button type="submit">Apply</button></noscript>
