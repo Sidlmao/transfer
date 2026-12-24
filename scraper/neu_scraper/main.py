@@ -7,6 +7,7 @@
   python -m neu_scraper.main scrape --dry-run out.jsonl --limit 3   # no database, write JSON lines
   python -m neu_scraper.main scorecard             # download College Scorecard, fill state/sector/tuition
   python -m neu_scraper.main stats
+  python -m neu_scraper.main rehash                 # after changing inventory_hash: recompute it offline for every school
 
 Exit codes: 0 ok (a few unreachable schools are tolerated and retried next run), 1 too many schools failed, the run
 was interrupted or the database went away, 2 page layout changed (parser could not understand the site).
@@ -222,6 +223,14 @@ def cmd_scorecard(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rehash(args: argparse.Namespace) -> int:
+    conn = db.connect(os.environ["DATABASE_URL"])
+    n = db.rehash_institutions(conn)
+    log.info("recomputed inventory_hash for %d scraped schools from their stored course lists", n)
+    conn.close()
+    return 0
+
+
 def cmd_stats(args: argparse.Namespace) -> int:
     conn = db.connect(os.environ["DATABASE_URL"])
     print(json.dumps(db.counts(conn), indent=2, default=str))
@@ -236,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init-db").set_defaults(fn=cmd_init_db)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
+    sub.add_parser("rehash", help="recompute change-detection hashes from stored data (after the hash function changes)").set_defaults(fn=cmd_rehash)
     sc = sub.add_parser("scorecard", help="join institutions to the College Scorecard (state, sector, tuition)")
     sc.add_argument("--file", help="use this Scorecard zip instead of downloading")
     sc.add_argument("--refresh", action="store_true", help="ignore the 30-day cache and download again")

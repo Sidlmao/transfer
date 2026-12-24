@@ -55,6 +55,19 @@ def test_inventory_hash_is_stable_and_sensitive():
     assert a.inventory_hash != b.inventory_hash
 
 
+def test_inventory_hash_ignores_case_spacing_order_and_departments():
+    from neu_scraper.parser import inventory_hash_for
+
+    a = parse_school_page(load("ccm_school.html"))
+    b = parse_school_page(load("ccm_school.html"))
+    b.courses.reverse()
+    b.courses[0] = type(b.courses[0])(code=b.courses[0].code.lower(), title=b.courses[0].title.upper() + "  ")
+    b.departments = []
+    assert a.inventory_hash == b.inventory_hash
+    # the same hash can be rebuilt from stored (code, title) pairs, which is what `rehash` does
+    assert inventory_hash_for((c.code, c.title) for c in a.courses) == a.inventory_hash
+
+
 def test_results_page_is_also_a_valid_school_page():
     page = parse_school_page(load("bhcc_dept_MAT.html"))
     assert len(page.departments) == 63

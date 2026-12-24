@@ -45,6 +45,19 @@ class NeuCourse:
     title: str
 
 
+def inventory_hash_for(pairs) -> str:
+    """Fingerprint of a school's course list from (code, title) pairs; case and spacing are ignored.
+
+    The site builds the dropdown from a case-insensitive query, so the same school can come back as
+    'Concurrent and Parallel Progr' on one fetch and 'Concurrent and parallel progr' on the next. Folding case keeps
+    those from counting as a change. Departments are left out: they are derived from the courses, and leaving them out
+    lets the hash be recomputed from the stored course list without a request."""
+    h = hashlib.sha1()
+    for key in sorted({" ".join(f"{code}|{title}".casefold().split()) for code, title in pairs}):
+        h.update(key.encode() + b"\n")
+    return h.hexdigest()
+
+
 @dataclass
 class SchoolPage:
     departments: list[str]  # raw option values incl. padding, e.g. 'CMP       '
@@ -52,12 +65,7 @@ class SchoolPage:
 
     @property
     def inventory_hash(self) -> str:
-        h = hashlib.sha1()
-        for d in sorted(self.departments):
-            h.update(d.strip().encode() + b"\n")
-        for c in sorted(self.courses, key=lambda c: c.code):
-            h.update(f"{c.code}|{c.title}\n".encode())
-        return h.hexdigest()
+        return inventory_hash_for((c.code, c.title) for c in self.courses)
 
 
 @dataclass

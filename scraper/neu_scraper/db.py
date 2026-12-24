@@ -11,7 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .normalize import is_elective, normalize_code, split_code
-from .parser import Equivalency, Institution, SchoolPage
+from .parser import Equivalency, Institution, SchoolPage, inventory_hash_for
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
 log = logging.getLogger(__name__)
@@ -109,6 +109,27 @@ def institutions_to_scrape(conn: psycopg.Connection, mode: str, older_than_days:
     with conn.cursor() as cur:
         cur.execute(f"select fice, fice_raw, name, inventory_hash, scraped_at from institutions where {where} order by name", params)
         return cur.fetchall()
+
+
+def rehash_institutions(conn: psycopg.Connection) -> int:
+    """Recompute every scraped school's inventory_hash from its stored course list (no requests).
+
+    Run once after the hash function changes, so the next incremental run compares like with like instead of
+    re-scraping every school."""
+    conn.commit()
+    with conn.cursor() as cur:
+        cur.execute("select fice, code, title from transfer_courses order by fice")
+        by_fice: dict[str, list[tuple[str, str]]] = {}
+        for r in cur.fetchall():
+            by_fice.setdefault(r["fice"], []).append((r["code"], r["title"]))
+        cur.execute("select fice from institutions where scraped_at is not null")
+        scraped = [r["fice"] for r in cur.fetchall()]
+        cur.executemany(
+            "update institutions set inventory_hash = %s where fice = %s",
+            [(inventory_hash_for(by_fice.get(f, [])), f) for f in scraped],
+        )
+    conn.commit()
+    return len(scraped)
 
 
 def start_run(conn: psycopg.Connection, mode: str) -> int:

@@ -32,6 +32,11 @@ Flags: `--delay 1.5` (seconds between requests, plus 0 to 0.5 s jitter), `--resc
   scrape date and the next run retries them; more than that exits 1 and turns the Actions job red.
 - Per school: 1 request for the school page, 1 per department, plus up to 40 single-course requests for courses that
   appear in the dropdown but in no department result.
+- Change detection hashes the course list with case and spacing folded and departments left out. The site builds its
+  dropdown from a case-insensitive query, so a school can come back as "Concurrent and Parallel Progr" on one fetch
+  and "Concurrent and parallel progr" on the next; the first weekly run re-scraped 84 schools for that reason. If the
+  hash function ever changes again, run `python -m neu_scraper.main rehash` once (offline, from the stored course
+  lists) so the next incremental run does not re-scrape everything.
 - Department pages get two attempts, not six. Seven study-abroad partners (IE University, Lund, Singapore Management,
   Technical University of Denmark, Carlos III, University of Amsterdam, Vrije Universiteit) list 300 to 600 courses in
   one department; Northeastern's server cannot build that page before its firewall answers "Request Rejected" (~105 s).
