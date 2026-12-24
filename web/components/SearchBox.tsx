@@ -107,7 +107,7 @@ export default function SearchBox({ initialMode = "neu", initialQuery = "" }: { 
       </div>
       <p className="hint">
         {mode === "neu"
-          ? "Press Enter or pick a suggestion. A prefix like “CS 32” lists every CS 32xx course at once."
+          ? <>Press Enter or pick a suggestion. A prefix like “CS 32” lists every CS 32xx course at once. Press <kbd>/</kbd> anywhere to search.</>
           : "Pick a school to see everything Northeastern has evaluated there, then look up one of its courses."}
       </p>
     </form>

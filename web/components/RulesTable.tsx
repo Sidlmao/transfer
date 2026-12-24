@@ -69,6 +69,7 @@ export function RulesBySchool({ rules, markCheapest = false }: { rules: Rule[]; 
   const cheapest = markCheapest && known.length ? Math.min(...known) : null;
   return (
     <table className="rules">
+      <caption className="sr-only">Outside courses approved as equivalent, one row per approved course, grouped by school</caption>
       <thead>
         <tr>
           <th>School</th>
@@ -109,6 +110,7 @@ export function RulesBySchool({ rules, markCheapest = false }: { rules: Rule[]; 
 export function RulesForSchool({ rules }: { rules: Rule[] }) {
   return (
     <table className="rules">
+      <caption className="sr-only">Courses at this school and what each counts as at Northeastern</caption>
       <thead>
         <tr><th>Course at this school</th><th>Counts as at Northeastern</th><th>Notes</th></tr>
       </thead>

@@ -14,7 +14,9 @@ type Props = { params: Promise<{ fice: string }>; searchParams: Promise<{ course
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const inst = await getInstitution((await params).fice);
-  return { title: inst ? `${inst.name} transfer equivalencies` : "School not found" };
+  if (!inst) return { title: "School not found" };
+  const description = `What each course at ${inst.name} counts as at Northeastern University, from the official transfer credit evaluations. Unofficial.`;
+  return { title: `${inst.name} transfer equivalencies`, description, openGraph: { title: `${inst.name}: Northeastern transfer equivalencies`, description } };
 }
 
 function ScorecardLine({ inst }: { inst: Institution }) {

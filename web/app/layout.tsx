@@ -3,11 +3,19 @@ import Link from "next/link";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import Disclaimer, { OFFICIAL_URL } from "@/components/Disclaimer";
+import SearchShortcut from "@/components/SearchShortcut";
+import { SITE_URL } from "@/lib/site";
+
+const DESCRIPTION =
+  "Unofficial search over Northeastern University's public transfer-credit evaluations: find outside courses already approved as equivalent to a Northeastern course, cheapest school first.";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: { default: "Reverse Transfer Credit Search (unofficial)", template: "%s · Reverse Transfer Credit Search" },
-  description:
-    "Unofficial search over Northeastern University's public transfer-credit evaluations: find outside courses already approved as equivalent to a Northeastern course, cheapest school first.",
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Reverse Transfer Credit Search (unofficial)", title: "Reverse Transfer Credit Search (unofficial)", description: DESCRIPTION },
+  twitter: { card: "summary", title: "Reverse Transfer Credit Search (unofficial)", description: DESCRIPTION },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
@@ -38,6 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </nav>
           <Disclaimer />
         </footer>
+        <SearchShortcut />
         <Analytics />
       </body>
     </html>

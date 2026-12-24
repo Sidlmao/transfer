@@ -14,7 +14,9 @@ type Props = { params: Promise<{ code: string }>; searchParams: Promise<Record<s
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
-  return { title: `${prettyCode(normalizeCode(code))} equivalents` };
+  const pretty = prettyCode(normalizeCode(code));
+  const description = `Every outside course Northeastern has already approved as equivalent to ${pretty}, cheapest school first. Unofficial.`;
+  return { title: `${pretty} equivalents`, description, openGraph: { title: `${pretty} transfer equivalents`, description } };
 }
 
 const plural = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
@@ -74,7 +76,7 @@ export default async function NeuCoursePage({ params, searchParams }: Props) {
           ) : (
             <>
               <div className="toolbar">
-                <span className="count">
+                <span className="count" role="status">
                   {filtered ? `${rules.length.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` : rules.length.toLocaleString("en-US")} approved outside course{rules.length === 1 ? "" : "s"} at {plural(schools, "school")}
                 </span>
                 <CopyLink />

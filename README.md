@@ -1,5 +1,7 @@
 # Reverse Transfer Credit Search (unofficial)
 
+Live at **https://transfer-kohl-pi.vercel.app**. Health check: `/api/health`.
+
 Students type a Northeastern course (for example `CS 3200`) and see every outside course Northeastern has already
 approved as equivalent, with the cheapest schools first. Or they start from a school they can attend and see what
 each of its courses counts as.
@@ -139,7 +141,7 @@ loudly if the page layout or the Scorecard columns change. Manual runs accept a 
     web/app/                      Next.js routes: /, /neu/[code], /school/[fice], /about, /api/*
     web/components/               SearchBox, Filters, RulesTable, Disclaimer, SchoolCourseFilter
     web/lib/                      db.ts (pg pool), queries.ts (SQL), normalize.ts, filters.ts (+ tests)
-    docs/                         step-by-step build notes with measurements
+    docs/                         step-by-step build notes with measurements (01 investigation … 06 finishing touches)
     .github/workflows/scrape.yml  weekly job
 
 ## Data notes and limitations

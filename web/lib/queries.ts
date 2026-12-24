@@ -165,6 +165,16 @@ export async function rulesForSchool(fice: string, course?: string): Promise<Rul
   );
 }
 
+/** Every searchable Northeastern course code, for the sitemap. */
+export async function allNeuCodes(): Promise<string[]> {
+  try {
+    const rows = await query<{ code_norm: string }>(`select code_norm from neu_course_summary order by code_norm`);
+    return rows.map((r) => r.code_norm);
+  } catch {
+    return [];
+  }
+}
+
 export type SiteStats = { rules: number; schools: number; courses: number };
 
 /** Headline counts for the home page: transferable rules, schools with at least one, searchable NEU courses. */
