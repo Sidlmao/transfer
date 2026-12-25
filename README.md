@@ -152,5 +152,6 @@ loudly if the page layout or the Scorecard columns change. Manual runs accept a 
 - Foreign institutions, extension schools and exam-credit programs (AP, IB, CLEP) never match Scorecard.
 
 ## License and attribution
-Data belongs to its sources: Northeastern University (equivalencies) and the US Department of Education (College
-Scorecard). Code in this repository is a student project; see the About page on the site.
+The code in this repository is released under the [MIT License](LICENSE). The data is not: equivalencies belong to
+Northeastern University and the College Scorecard extract in `scraper/data/` is US Department of Education public
+data. See the About page on the site.
